@@ -1,0 +1,43 @@
+; The program that makes an engine behave as a UART transmitter.
+
+; pin 0 = TX. Uses engine pin 0 as the TX wire, and expects the host to put one byte into the TX FIFO in the low 8 bits of a 32-bit word.
+; clkdiv = CLK_HZ / (BAUD * 8). 
+
+.program uart_tx ; It gives program a name.
+.origin 0 ; Places its first instruction at address 0.
+.out 0 1 right ; Shifting right sends bit 0 first, then bit 1, and so on, which gives exactly UART's LSB-first order.
+.set 0 1
+.in 0 right ; It reads pins. A transmitter only sends, so this program never uses 'in'.
+.pull_thresh 8
+/*
+.pull_thresh 8: When the program does pull, it receives a 32-bit word from the FIFO, but in UART only the lowest 8 bits are the character. 
+This setting says "8 bits per word". The engine counts how many bits out has sent, and once that count reaches 8 it treats the word as used up. 
+That information matters only to an instruction like jmp !osre ("jump if the word still has bits left").
+uart_tx.pio doesn't use that instruction. It counts its 8 bits itself with set x, 7 and the jmp x-- loop. 
+*/
+
+    set pins, 1             ; Drive the idle level first,
+    set pindirs, 1          ; Then enable the driver.
+/*
+Every pin has two settings: its value (high or low) and its direction (driving the wire, or letting go of it and only listening).
+At reset the pin is not driving anything and its value is 0.
+*/
+.wrap_target
+    pull block              
+    /*
+    'pull' moves the oldest word from the TX FIFO into the engine's output shift register (OSR). 
+    With 'block', if the FIFO is empty the engine stops on this instruction and waits. While it waits, the TX line simply stays high, which is the correct idle level, so waiting needs no special code.
+    */
+    set x, 7                ; 8 data bits
+    set pins, 0 [7]         ; Start bit: 8 ticks
+    /*
+    This drives the line low: the start bit. 
+    The [7] is the delay field: after executing, the engine holds for 7 more ticks. So this instruction lasts 1 + 7 = 8 ticks, exactly one bit-time.
+    */
+bitloop:
+    out pins, 1 [6]         ; out pins, 1 takes one bit out of the OSR (the lowest one, because we shift right) and puts it on the TX pin.
+    jmp x-- bitloop         ; The [6] makes it last 7 ticks. Then jmp x-- bitloop checks X: if X is not zero it jumps back and also decreases X by one. This takes 1 tick.
+                            ; So each data bit stays on the wire for 7 + 1 = 8 ticks.
+    set pins, 1 [6]         ; Stop bit: 7 ticks + 1 tick of the next pull.
+.wrap
+

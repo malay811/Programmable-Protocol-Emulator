@@ -1,0 +1,30 @@
+; spi_master.pio - SPI mode 0 master, MSB first, 7 ticks per bit, no chip-select
+; pin 1 = SCK, pin 2 = MOSI, pin 3 = MISO
+; Host writes the byte left-justified in bits [31:24]; the byte read back
+; appears in the RX FIFO word bits [7:0].
+; clkdiv = CLK_HZ / (SPI_HZ * 7)
+; Matches the words baked into the friend's pe_core.v (imem 8..20).
+.program spi_master
+.origin 8
+.out 2 1 left
+.set 1 1
+.in 3 left
+.jmp_pin 0
+.pull_thresh 8
+
+    mov osr, ~null          ; OSR = all ones ...
+    out pindirs, 1          ; ... so MOSI becomes an output
+    set pindirs, 1          ; SCK is an output
+    set pins, 0             ; SCK low (idle, mode 0)
+.wrap_target
+    pull block
+    set x, 7
+bitloop:
+    set pins, 0             ; SCK falling edge              (1 tick)
+    out pins, 1 [1]         ; put the next bit on MOSI      (2 ticks)
+    set pins, 1 [1]         ; SCK rising edge               (2 ticks)
+    in pins, 1              ; sample MISO while SCK is high (1 tick)
+    jmp x-- bitloop         ;                               (1 tick) = 7
+    set pins, 0             ; SCK low after the last bit
+    push block              ; 8 bits received -> RX FIFO
+.wrap

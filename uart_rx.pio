@@ -1,0 +1,20 @@
+; uart_rx.pio - 8N1 UART receiver, LSB first, 8 ticks per bit
+; NEW protocol: not in the original demo. Written as a program only -
+; no change to pe_sm.v / pe_core.v / pe_fifo.v. Lives in the 11 free imem words.
+; RX pin = in_base + 0.  Received byte appears in RX FIFO word bits [7:0].
+.program uart_rx
+.origin 21
+.in 4 right
+.out 0 0 right
+.set 0 0
+
+.wrap_target
+    wait 0 pin 0            ; wait for the start bit's falling edge
+    set x, 7 [10]           ; 1 + 11 ticks = 1.5 bits -> middle of data bit 0
+bitloop:
+    in pins, 1              ; sample one bit (shifts in from the left)
+    jmp x-- bitloop [6]     ; 1 + 7 = 8 ticks per bit
+    in null, 24             ; move the byte from [31:24] down to [7:0]
+    push block
+    wait 1 pin 0            ; let the stop bit arrive before looking for the next start
+.wrap
